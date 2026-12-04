@@ -17,9 +17,7 @@ if (self.workbox) {
 
   // 1. Cache plików aplikacji (App Shell).
   workbox.precaching.precacheAndRoute([
-    { url: "index.html", revision: "1.3" },
-    { url: "1080/index.html", revision: "1.0" },
-    { url: "2160/index.html", revision: "1.0" },
+    { url: "index.html", revision: "1.4" },
     { url: "logo.png", revision: "1.0" }
   ]);
 

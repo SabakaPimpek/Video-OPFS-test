@@ -4,7 +4,8 @@ const DEBUG_QUOTA_INTERVAL_MS = 10000;
 const progressStatusLabels = {
   checking: "sprawdzanie",
   local: "lokalny",
-  ready: "pobrano"
+  ready: "pobrano",
+  downloading: "pobieranie"
 };
 
 function formatBytes(bytes) {
@@ -117,16 +118,23 @@ function addDebugError(message) {
 }
 
 function onPlaylistProgress(event) {
-  const { index, total, video, status } = event.detail || {};
+  const { index, total, video, status, loaded, bytesTotal } =
+    event.detail || {};
   const label = progressStatusLabels[status] || status || "";
   const name = video?.name || "";
   const step = Number.isFinite(index) && Number.isFinite(total)
     ? `${index + 1}/${total}`
     : "";
+  const bytes =
+    status === "downloading" && Number.isFinite(loaded)
+      ? bytesTotal != null
+        ? `${formatBytes(loaded)} / ${formatBytes(bytesTotal)}`
+        : formatBytes(loaded)
+      : "";
 
   setDebugText(
     "debug-progress",
-    [step, name, label].filter(Boolean).join(" · ")
+    [step, name, label, bytes].filter(Boolean).join(" · ")
   );
 }
 

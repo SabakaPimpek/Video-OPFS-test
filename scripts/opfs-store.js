@@ -58,6 +58,45 @@ function createOpfsStoreFromRoot(root) {
       }
     },
 
+    async getSize(name) {
+      try {
+        const handle = await root.getFileHandle(name);
+        const file = await handle.getFile();
+        return file.size;
+      } catch (error) {
+        if (error.name === "NotFoundError") {
+          return 0;
+        }
+
+        throw error;
+      }
+    },
+
+    // Zapis chunka z commitem (close). Przy błędzie tracimy tylko ten chunk,
+    // wcześniej zapisane bajty zostają — to baza do Range resume.
+    async writeBytes(name, buffer, offset = 0) {
+      const handle = await root.getFileHandle(name, {
+        create: true
+      });
+      const writable = await handle.createWritable({
+        keepExistingData: offset > 0
+      });
+
+      try {
+        if (offset > 0) {
+          await writable.seek(offset);
+        }
+
+        await writable.write(buffer);
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
+
+      return handle.getFile();
+    },
+
     async put(name, response) {
       if (!response?.ok || !response.body) {
         throw new Error(

@@ -1,5 +1,5 @@
-// Jakość z patha: /1080 lub /2160 (domyślnie 2160). Na kiosku możesz
-// podmienić resolvePlaylistUrl() na stały URL serwera.
+// Jakość z linku: ?quality=1080 lub ?quality=2160 (domyślnie 2160).
+// Na kiosku możesz podmienić resolvePlaylistUrl() na stały URL serwera.
 const DEFAULT_PLAYLIST_QUALITY = "2160";
 const PLAYLIST_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -8,14 +8,11 @@ let playlistSyncPromise = null;
 let playlistSyncTimer = null;
 
 function resolvePlaylistQuality() {
-  const segments = location.pathname.split("/").filter(Boolean);
+  const raw = new URLSearchParams(location.search).get("quality");
+  const quality = String(raw || "").trim();
 
-  if (segments.includes("1080")) {
-    return "1080";
-  }
-
-  if (segments.includes("2160")) {
-    return "2160";
+  if (quality === "1080" || quality === "2160") {
+    return quality;
   }
 
   return DEFAULT_PLAYLIST_QUALITY;
