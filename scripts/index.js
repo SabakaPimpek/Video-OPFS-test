@@ -1,10 +1,36 @@
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker
-      .register("sw.js")
-      .then(reg => console.log("Workbox SW zarejestrowany!", reg.scope))
-      .catch(err => console.error("Błąd rejestracji SW:", err));
-  });
+async function unregisterLegacyServiceWorkers() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+
+    await Promise.all(
+      registrations.map(registration => registration.unregister())
+    );
+
+    if (registrations.length) {
+      console.log("Wyrejestrowano legacy Service Workery:", registrations.length);
+    }
+  } catch (error) {
+    console.warn("Nie udało się wyrejestrować Service Workera:", error);
+  }
+
+  if (!("caches" in window)) {
+    return;
+  }
+
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.map(key => caches.delete(key)));
+
+    if (keys.length) {
+      console.log("Usunięto legacy Cache API:", keys.length);
+    }
+  } catch (error) {
+    console.warn("Nie udało się wyczyścić Cache API:", error);
+  }
 }
 
 function emitPersistStatus(granted, supported) {
@@ -46,5 +72,6 @@ async function enablePersistentStorage() {
   }
 }
 
+void unregisterLegacyServiceWorkers();
 enablePersistentStorage();
 startPlaylistSync();

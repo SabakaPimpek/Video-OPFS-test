@@ -252,7 +252,7 @@ async function downloadPlaylistVideos(videos, fromNetwork) {
 }
 
 async function syncPlaylist() {
-  const store = await getVideoStore();
+  const store = getVideoStore();
   const { videos, fromNetwork } = await resolvePlaylistVideos(store);
 
   if (fromNetwork) {

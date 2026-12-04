@@ -34,22 +34,13 @@ function setDebugText(id, text) {
   }
 }
 
-function backendLabel(kind) {
-  if (kind === "opfs") {
-    return "OPFS";
-  }
-
-  if (kind === "cache") {
-    return "Cache API";
-  }
-
-  return kind || "nieznany";
-}
-
 async function updateDebugBackend() {
   try {
-    const store = await getVideoStore();
-    setDebugText("debug-backend", backendLabel(store.kind));
+    const store = getVideoStore();
+    setDebugText(
+      "debug-backend",
+      store.kind === "opfs" ? "OPFS (worker)" : store.kind || "nieznany"
+    );
   } catch (error) {
     setDebugText("debug-backend", "błąd");
     addDebugError(error?.message || String(error));
