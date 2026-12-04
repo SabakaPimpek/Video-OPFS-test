@@ -1,11 +1,33 @@
-// Jedna stała do podmiany na kiosku (lokalny plik lub zdalny URL).
-const PLAYLIST_URL = "playlist.json";
-const PLAYLIST_STORAGE_KEY = "signage-playlist";
+// Jakość z patha: /1080 lub /2160 (domyślnie 2160). Na kiosku możesz
+// podmienić resolvePlaylistUrl() na stały URL serwera.
+const DEFAULT_PLAYLIST_QUALITY = "2160";
 const PLAYLIST_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 let syncedPlaylist = [];
 let playlistSyncPromise = null;
 let playlistSyncTimer = null;
+
+function resolvePlaylistQuality() {
+  const segments = location.pathname.split("/").filter(Boolean);
+
+  if (segments.includes("1080")) {
+    return "1080";
+  }
+
+  if (segments.includes("2160")) {
+    return "2160";
+  }
+
+  return DEFAULT_PLAYLIST_QUALITY;
+}
+
+function resolvePlaylistUrl() {
+  return `playlist-${resolvePlaylistQuality()}.json`;
+}
+
+function resolvePlaylistStorageKey() {
+  return `signage-playlist-${resolvePlaylistQuality()}`;
+}
 
 function emitPlaylistEvent(type, detail) {
   window.dispatchEvent(new CustomEvent(type, { detail }));
@@ -67,7 +89,7 @@ function parsePlaylistPayload(payload) {
 
 function readCachedPlaylist() {
   try {
-    const raw = localStorage.getItem(PLAYLIST_STORAGE_KEY);
+    const raw = localStorage.getItem(resolvePlaylistStorageKey());
 
     if (!raw) {
       return null;
@@ -82,17 +104,18 @@ function readCachedPlaylist() {
 
 function writeCachedPlaylist(payload) {
   try {
-    localStorage.setItem(PLAYLIST_STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(resolvePlaylistStorageKey(), JSON.stringify(payload));
   } catch (error) {
     console.warn("Nie udało się zapisać playlisty w localStorage.", error);
   }
 }
 
 async function fetchRemotePlaylist() {
-  const response = await fetch(PLAYLIST_URL, { cache: "no-store" });
+  const playlistUrl = resolvePlaylistUrl();
+  const response = await fetch(playlistUrl, { cache: "no-store" });
 
   if (!response.ok) {
-    throw new Error(`Nie udało się pobrać playlisty: HTTP ${response.status}`);
+    throw new Error(`Nie udało się pobrać playlisty (${playlistUrl}): HTTP ${response.status}`);
   }
 
   const payload = await response.json();
@@ -100,10 +123,12 @@ async function fetchRemotePlaylist() {
 
   writeCachedPlaylist({
     version: payload.version ?? 1,
+    quality: payload.quality ?? resolvePlaylistQuality(),
     updatedAt: payload.updatedAt ?? new Date().toISOString(),
     videos
   });
 
+  console.log("Jakość playlisty:", resolvePlaylistQuality(), "→", playlistUrl);
   return videos;
 }
 

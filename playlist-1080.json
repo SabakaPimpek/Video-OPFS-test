@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "quality": "1080",
+  "updatedAt": "2026-12-04T12:00:00Z",
+  "videos": [
+    {
+      "id": "cityhall",
+      "url": "video/1080/CityHall_1920x1080.mp4",
+      "name": "CityHall_1920x1080.mp4"
+    },
+    {
+      "id": "output-h264",
+      "url": "video/1080/output_h264_1080.mp4",
+      "name": "output_h264_1080.mp4"
+    },
+    {
+      "id": "theater-square",
+      "url": "video/1080/TheaterSquare_1920x1080.mp4",
+      "name": "TheaterSquare_1920x1080.mp4"
+    }
+  ]
+}

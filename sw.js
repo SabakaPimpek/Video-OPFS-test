@@ -17,13 +17,15 @@ if (self.workbox) {
 
   // 1. Cache plików aplikacji (App Shell).
   workbox.precaching.precacheAndRoute([
-    { url: "index.html", revision: "1.2" },
+    { url: "index.html", revision: "1.3" },
+    { url: "1080/index.html", revision: "1.0" },
+    { url: "2160/index.html", revision: "1.0" },
     { url: "logo.png", revision: "1.0" }
   ]);
 
   // Playlista — zawsze najpierw sieć, cache tylko jako zapas offline.
   registerRoute(
-    ({ url }) => /playlist\.json$/i.test(url.pathname),
+    ({ url }) => /playlist(?:-\d+)?\.json$/i.test(url.pathname),
     new NetworkFirst({
       cacheName: "signage-playlist",
       networkTimeoutSeconds: 3
@@ -65,7 +67,7 @@ if (self.workbox) {
       request.mode !== "navigate" &&
       request.destination !== "video" &&
       !VIDEO_EXTENSIONS.test(url.pathname) &&
-      !/playlist\.json$/i.test(url.pathname),
+      !/playlist(?:-\d+)?\.json$/i.test(url.pathname),
     new StaleWhileRevalidate({
       cacheName: "signage-assets",
       plugins: [

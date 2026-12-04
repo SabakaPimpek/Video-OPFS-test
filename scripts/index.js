@@ -1,10 +1,19 @@
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js')
-        .then(reg => console.log('Workbox SW zarejestrowany!', reg.scope))
-        .catch(err => console.error('Błąd rejestracji SW:', err));
-    });
- }
+function getAppBaseUrl() {
+  const base = document.querySelector("base");
+  return new URL(base?.getAttribute("href") || "./", location.href);
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    const appBase = getAppBaseUrl();
+    const swUrl = new URL("sw.js", appBase);
+
+    navigator.serviceWorker
+      .register(swUrl.href, { scope: appBase.href })
+      .then(reg => console.log("Workbox SW zarejestrowany!", reg.scope))
+      .catch(err => console.error("Błąd rejestracji SW:", err));
+  });
+}
 
 
 function emitPersistStatus(granted, supported) {
