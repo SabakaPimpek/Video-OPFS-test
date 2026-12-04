@@ -1,8 +1,8 @@
 importScripts("opfs-store.js");
 
-const DOWNLOAD_CHUNK_SIZE = 4 * 1024 * 1024;
-const DOWNLOAD_CHUNK_RETRIES = 8;
+const DOWNLOAD_RETRIES = 8;
 const DOWNLOAD_RETRY_BASE_MS = 800;
+const PROGRESS_FLUSH_EVERY = 1024 * 1024;
 
 let storePromise = null;
 
@@ -136,64 +136,31 @@ async function getLocalVideoFile(video) {
   return existingFile;
 }
 
-async function fetchRangeChunk(url, offset, end) {
-  return fetch(url, {
-    cache: "no-store",
-    headers: {
-      Range: `bytes=${offset}-${end}`
-    }
-  });
+async function openDownloadStream(url, offset) {
+  const init = { cache: "no-store" };
+
+  if (offset > 0) {
+    init.headers = { Range: `bytes=${offset}-` };
+  }
+
+  return fetch(url, init);
 }
 
-async function writeChunkWithRetries(store, name, buffer, offset) {
-  let lastError;
+function resolveSizeFromResponse(response, offset, expectedSize) {
+  if (response.status === 206) {
+    const total = parseContentRangeTotal(response.headers.get("content-range"));
+    return total != null ? total : expectedSize;
+  }
 
-  for (let attempt = 1; attempt <= DOWNLOAD_CHUNK_RETRIES; attempt += 1) {
-    try {
-      return await store.writeBytes(name, buffer, offset);
-    } catch (error) {
-      lastError = error;
+  if (response.status === 200 && offset === 0) {
+    const length = Number(response.headers.get("content-length"));
 
-      if (error?.name === "QuotaExceededError") {
-        throw error;
-      }
-
-      const delay = DOWNLOAD_RETRY_BASE_MS * 2 ** Math.min(attempt - 1, 4);
-      console.warn(
-        `Zapis chunka ${name} @${offset} nieudany (${attempt}/${DOWNLOAD_CHUNK_RETRIES}), ponawiam za ${delay} ms.`,
-        error
-      );
-      await sleep(delay);
+    if (Number.isFinite(length) && length > 0) {
+      return length;
     }
   }
 
-  throw lastError;
-}
-
-async function downloadChunkWithRetries(url, offset, end) {
-  let lastError;
-
-  for (let attempt = 1; attempt <= DOWNLOAD_CHUNK_RETRIES; attempt += 1) {
-    try {
-      const response = await fetchRangeChunk(url, offset, end);
-
-      if (response.status === 206 || (response.status === 200 && offset === 0)) {
-        return response;
-      }
-
-      throw new Error(`HTTP ${response.status} przy Range ${offset}-${end}`);
-    } catch (error) {
-      lastError = error;
-      const delay = DOWNLOAD_RETRY_BASE_MS * 2 ** Math.min(attempt - 1, 4);
-      console.warn(
-        `Pobieranie chunka ${offset}-${end} nieudane (${attempt}/${DOWNLOAD_CHUNK_RETRIES}), ponawiam za ${delay} ms.`,
-        error
-      );
-      await sleep(delay);
-    }
-  }
-
-  throw lastError;
+  return expectedSize;
 }
 
 async function downloadResumableToOpfs(store, video) {
@@ -216,128 +183,106 @@ async function downloadResumableToOpfs(store, video) {
     return store.get(video.name);
   }
 
-  if (offset > 0) {
-    console.log(
-      "Wznawiam pobieranie:",
-      video.name,
-      "od",
-      offset,
-      expectedSize != null ? `/ ${expectedSize}` : ""
-    );
-  } else {
-    console.log("Pobieranie filmu (OPFS, Range):", video.name);
-  }
+  let lastError;
 
-  if (offset === 0) {
-    const first = await downloadChunkWithRetries(
-      video.url,
-      0,
-      DOWNLOAD_CHUNK_SIZE - 1
-    );
-
-    if (first.status === 200) {
-      console.warn(
-        "Serwer nie obsługuje Range — pełne pobranie bez wznawiania:",
-        video.name
-      );
-      const file = await store.put(video.name, first);
-
-      if (expectedSize != null && !matchesExpectedSize(file, expectedSize)) {
-        await store.delete(video.name);
-        throw new Error(
-          `Zapisany plik ${video.name} ma rozmiar ${file.size} B, oczekiwano ${expectedSize} B`
-        );
-      }
-
-      return file;
-    }
-
-    const total = parseContentRangeTotal(first.headers.get("content-range"));
-
-    if (total != null) {
-      expectedSize = total;
-    }
-
-    const buffer = await first.arrayBuffer();
-    await writeChunkWithRetries(store, video.name, buffer, 0);
-    offset = await store.getSize(video.name);
-    emitDownloadProgress(video, {
-      loaded: offset,
-      total: expectedSize
-    });
-  }
-
-  while (expectedSize == null || offset < expectedSize) {
-    const end =
-      expectedSize == null
-        ? offset + DOWNLOAD_CHUNK_SIZE - 1
-        : Math.min(offset + DOWNLOAD_CHUNK_SIZE - 1, expectedSize - 1);
-
-    if (expectedSize != null && offset >= expectedSize) {
-      break;
-    }
-
-    let response;
-
+  for (let attempt = 1; attempt <= DOWNLOAD_RETRIES; attempt += 1) {
     try {
-      response = await downloadChunkWithRetries(video.url, offset, end);
-    } catch (error) {
-      if (offset > 0) {
-        console.warn(
-          "Range niedostępne przy wznowieniu — od zera:",
-          video.name,
-          error
-        );
-        await store.delete(video.name);
-        return downloadResumableToOpfs(store, video);
+      offset = await store.getSize(video.name);
+
+      if (expectedSize != null && offset === expectedSize && offset > 0) {
+        return store.get(video.name);
       }
 
-      throw error;
-    }
+      if (offset > 0) {
+        console.log(
+          "Wznawiam pobieranie:",
+          video.name,
+          "od",
+          offset,
+          expectedSize != null ? `/ ${expectedSize}` : ""
+        );
+      } else {
+        console.log("Pobieranie filmu (OPFS, strumień):", video.name);
+      }
 
-    if (response.status !== 206) {
-      throw new Error(
-        `Nie można wznowić ${video.name}: serwer zwrócił HTTP ${response.status} dla Range ${offset}-${end}`
+      let response = await openDownloadStream(video.url, offset);
+
+      // Serwer zignorował Range i odesłał cały plik — bez resume, od zera.
+      if (offset > 0 && response.status === 200) {
+        console.warn(
+          "Serwer nie obsługuje Range — ponowne pełne pobranie:",
+          video.name
+        );
+        await store.delete(video.name);
+        offset = 0;
+        response = await openDownloadStream(video.url, 0);
+      }
+
+      if (offset > 0 && response.status !== 206) {
+        throw new Error(
+          `Nie można wznowić ${video.name}: serwer zwrócił HTTP ${response.status}`
+        );
+      }
+
+      if (offset === 0 && response.status !== 200 && response.status !== 206) {
+        throw new Error(
+          `Nie udało się pobrać ${video.name}: HTTP ${response.status}`
+        );
+      }
+
+      if (!response.body) {
+        throw new Error(`Brak body przy pobieraniu ${video.name}`);
+      }
+
+      expectedSize = resolveSizeFromResponse(response, offset, expectedSize);
+
+      emitDownloadProgress(video, {
+        loaded: offset,
+        total: expectedSize
+      });
+
+      const finalOffset = await store.appendFromStream(
+        video.name,
+        response.body,
+        offset,
+        {
+          flushEvery: PROGRESS_FLUSH_EVERY,
+          onProgress: loaded => {
+            emitDownloadProgress(video, {
+              loaded,
+              total: expectedSize
+            });
+          }
+        }
       );
-    }
 
-    const total = parseContentRangeTotal(response.headers.get("content-range"));
-
-    if (total != null) {
-      expectedSize = total;
-    }
-
-    const buffer = await response.arrayBuffer();
-
-    if (buffer.byteLength === 0) {
+      offset = finalOffset;
       break;
-    }
+    } catch (error) {
+      lastError = error;
 
-    const requestedLength = end - offset + 1;
-    await writeChunkWithRetries(store, video.name, buffer, offset);
-    offset = await store.getSize(video.name);
-    emitDownloadProgress(video, {
-      loaded: offset,
-      total: expectedSize
-    });
+      if (error?.name === "QuotaExceededError") {
+        throw error;
+      }
 
-    if (expectedSize != null && offset >= expectedSize) {
-      break;
-    }
-
-    if (expectedSize == null && buffer.byteLength < requestedLength) {
-      break;
+      offset = await store.getSize(video.name);
+      const delay = DOWNLOAD_RETRY_BASE_MS * 2 ** Math.min(attempt - 1, 4);
+      console.warn(
+        `Pobieranie ${video.name} przerwane przy ${offset} B (${attempt}/${DOWNLOAD_RETRIES}), ponawiam za ${delay} ms.`,
+        error
+      );
+      await sleep(delay);
     }
   }
 
   const file = await store.get(video.name);
 
   if (!file) {
-    throw new Error(`Brak pliku po pobraniu: ${video.name}`);
+    throw lastError || new Error(`Brak pliku po pobraniu: ${video.name}`);
   }
 
-  if (expectedSize != null && file.size !== expectedSize) {
-    throw new Error(
+  if (expectedSize != null && !matchesExpectedSize(file, expectedSize)) {
+    throw lastError || new Error(
       `Zapisany plik ${video.name} ma rozmiar ${file.size} B, oczekiwano ${expectedSize} B`
     );
   }

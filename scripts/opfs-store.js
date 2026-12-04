@@ -72,51 +72,66 @@ function createOpfsStoreFromRoot(root) {
       }
     },
 
-    // Zapis chunka z commitem (close). Przy błędzie tracimy tylko ten chunk,
-    // wcześniej zapisane bajty zostają — to baza do Range resume.
-    async writeBytes(name, buffer, offset = 0) {
+    // Strumień HTTP → OPFS. SyncAccessHandle + okresowy flush: po zerwaniu
+    // sieci zostają już zapisane bajty i następne pobranie wznawia od offsetu.
+    async appendFromStream(name, stream, offset = 0, options = {}) {
+      const flushEvery = options.flushEvery ?? 1024 * 1024;
+      const onProgress = options.onProgress;
       const handle = await root.getFileHandle(name, {
         create: true
       });
-      const writable = await handle.createWritable({
-        keepExistingData: offset > 0
-      });
 
-      try {
-        if (offset > 0) {
-          await writable.seek(offset);
-        }
-
-        await writable.write(buffer);
-        await writable.close();
-      } catch (error) {
-        await writable.abort().catch(() => {});
-        throw error;
-      }
-
-      return handle.getFile();
-    },
-
-    async put(name, response) {
-      if (!response?.ok || !response.body) {
+      if (typeof handle.createSyncAccessHandle !== "function") {
         throw new Error(
-          `Nie udało się zapisać ${name}: HTTP ${response?.status ?? "brak odpowiedzi"}`
+          "Ta przeglądarka nie obsługuje synchronicznego zapisu OPFS w workerze."
         );
       }
 
-      const handle = await root.getFileHandle(name, {
-        create: true
-      });
-      const writable = await handle.createWritable();
+      const access = await handle.createSyncAccessHandle();
 
       try {
-        await response.body.pipeTo(writable);
-      } catch (error) {
-        await root.removeEntry(name).catch(() => {});
-        throw error;
-      }
+        if (access.getSize() !== offset) {
+          access.truncate(offset);
+        }
 
-      return handle.getFile();
+        let writtenAt = offset;
+        let sinceFlush = 0;
+        const reader = stream.getReader();
+
+        while (true) {
+          const { done, value } = await reader.read();
+
+          if (done) {
+            break;
+          }
+
+          if (!value?.byteLength) {
+            continue;
+          }
+
+          const wrote = access.write(value, { at: writtenAt });
+          writtenAt += wrote;
+          sinceFlush += wrote;
+
+          if (sinceFlush >= flushEvery) {
+            access.flush();
+            sinceFlush = 0;
+            onProgress?.(writtenAt);
+          }
+        }
+
+        access.flush();
+        onProgress?.(writtenAt);
+        return writtenAt;
+      } finally {
+        try {
+          access.flush();
+        } catch {
+          // ignore — close i tak zwalnia uchwyt
+        }
+
+        access.close();
+      }
     },
 
     async delete(name) {
