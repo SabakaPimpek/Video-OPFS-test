@@ -19,7 +19,9 @@ function resolvePlaylistQuality() {
 }
 
 function resolvePlaylistUrl() {
-  return `playlist-${resolvePlaylistQuality()}.json`;
+  const file = `playlist-${resolvePlaylistQuality()}.json`;
+  const base = window.SIGNAGE_APP_BASE || location.href;
+  return new URL(file, base).href;
 }
 
 function resolvePlaylistStorageKey() {

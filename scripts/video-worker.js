@@ -226,7 +226,7 @@ async function downloadResumableToOpfs(store, video) {
 
       if (offset === 0 && response.status !== 200 && response.status !== 206) {
         throw new Error(
-          `Nie udało się pobrać ${video.name}: HTTP ${response.status}`
+          `Nie udało się pobrać ${video.name}: HTTP ${response.status} (${video.url})`
         );
       }
 

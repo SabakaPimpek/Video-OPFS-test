@@ -1,4 +1,14 @@
-const videoWorker = new Worker("scripts/video-worker.js");
+// Baza aplikacji z URL skryptu — działa na GitHub Pages nawet bez trailing slash.
+const SIGNAGE_APP_BASE = new URL(
+  "../",
+  document.currentScript?.src || location.href
+).href;
+
+window.SIGNAGE_APP_BASE = SIGNAGE_APP_BASE;
+
+const videoWorker = new Worker(
+  new URL("scripts/video-worker.js?v=3", SIGNAGE_APP_BASE).href
+);
 
 let nextRequestId = 0;
 const pendingRequests = new Map();
@@ -61,11 +71,10 @@ function callVideoWorker(method, args = []) {
   });
 }
 
-// Worker resolvuje względne URL-e względem scripts/, nie strony — absolutyzuj.
 function withPageAbsoluteUrl(video) {
   return {
     ...video,
-    url: new URL(video.url, location.href).href
+    url: new URL(video.url, SIGNAGE_APP_BASE).href
   };
 }
 
