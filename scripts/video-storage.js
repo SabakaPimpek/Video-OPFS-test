@@ -61,6 +61,14 @@ function callVideoWorker(method, args = []) {
   });
 }
 
+// Worker resolvuje względne URL-e względem scripts/, nie strony — absolutyzuj.
+function withPageAbsoluteUrl(video) {
+  return {
+    ...video,
+    url: new URL(video.url, location.href).href
+  };
+}
+
 function getVideoStore() {
   return {
     kind: "opfs",
@@ -88,11 +96,11 @@ function getVideoStore() {
 }
 
 async function getLocalVideoFile(video) {
-  return callVideoWorker("getLocalVideoFile", [video]);
+  return callVideoWorker("getLocalVideoFile", [withPageAbsoluteUrl(video)]);
 }
 
 async function ensureVideo(video) {
-  return callVideoWorker("ensureVideo", [video]);
+  return callVideoWorker("ensureVideo", [withPageAbsoluteUrl(video)]);
 }
 
 async function getVideoFromOPFS(video) {
